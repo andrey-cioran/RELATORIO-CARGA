@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gerador de Relatório de Carga</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Bibliotecas para ler/gerar arquivos -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .file-label.loaded {
+            background-color: #22c55e !important;
+            border-color: #16a34a !important;
+            color: white;
+        }
+        @media print {
+            body * { visibility: hidden; }
+            #report-output, #report-output * { visibility: visible; }
+            #report-output { position: absolute; left: 0; top: 0; width: 100%; }
+            .no-print { display: none; }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+    <div class="container mx-auto p-4 md:p-8 max-w-5xl">
+        <header class="text-center mb-8 no-print">
+            <h1 class="text-3xl md:text-4xl font-bold text-gray-900">Gerador de Relatório Diário de Carga</h1>
+            <p class="text-gray-600 mt-2">Carregue seus arquivos, preencha os dados e gere o resumo da sua carga.</p>
+        </header>
+
+        <main class="space-y-6 no-print">
+            <!-- Seção de Uploads -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="bg-white p-6 rounded-xl shadow-md">
+                    <h2 class="text-xl font-semibold mb-4 border-b pb-2">Passo 1: Dados da Produção</h2>
+                    <p class="text-sm text-gray-500 mb-4">Exporte sua consulta SQL. O relatório considerará <strong>apenas as rotas 01, 02, 03 e 04</strong>.</p>
+                    <label for="production-file" id="production-label" class="file-label cursor-pointer bg-blue-500 text-white font-bold py-3 px-4 rounded-lg inline-flex items-center justify-center w-full hover:bg-blue-600 transition-colors">
+                        <svg class="w-6 h-6 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path></svg>
+                        <span id="production-file-name">Carregar Planilha de Produção</span>
+                    </label>
+                    <input type="file" id="production-file" class="hidden" accept=".xlsx, .xls, .csv">
+                </div>
+                <div class="bg-white p-6 rounded-xl shadow-md">
+                    <h2 class="text-xl font-semibold mb-4 border-b pb-2">Passo 2: Custos dos Itens</h2>
+                    <p class="text-sm text-gray-500 mb-4">Carregue a planilha com os custos. Colunas: <strong>ITEM e CUSTO UNIDADE</strong>.</p>
+                    <label for="costs-file" id="costs-label" class="file-label cursor-pointer bg-blue-500 text-white font-bold py-3 px-4 rounded-lg inline-flex items-center justify-center w-full hover:bg-blue-600 transition-colors">
+                        <svg class="w-6 h-6 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7"></path></svg>
+                        <span id="costs-file-name">Carregar Planilha de Custos</span>
+                    </label>
+                    <input type="file" id="costs-file" class="hidden" accept=".xlsx, .xls, .csv">
+                </div>
+            </div>
+
+            <!-- Seção de Inputs Manuais -->
+            <div class="bg-white p-6 rounded-xl shadow-md">
+                <h2 class="text-xl font-semibold mb-4 border-b pb-2">Passo 3: Informações do Transporte</h2>
+                <div class="mb-4">
+                    <label for="truck-count" class="block text-sm font-medium text-gray-700">Qtd. Caminhões</label>
+                    <input type="number" id="truck-count" min="1" class="mt-1 block w-full max-w-xs rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2" placeholder="1">
+                </div>
+                <div id="truck-details-container" class="space-y-6">
+                    <!-- Cards de veículos serão gerados aqui -->
+                </div>
+            </div>
+
+            <!-- Botão de Ação -->
+            <div class="text-center">
+                <button id="generate-report" class="bg-green-600 text-white font-bold py-3 px-8 rounded-lg shadow-lg hover:bg-green-700 focus:outline-none focus:ring-4 focus:ring-green-300 transition-transform transform hover:scale-105">
+                    Gerar Relatório
+                </button>
+            </div>
+        </main>
+        
+        <div id="report-output-container" class="hidden">
+            <div id="report-output" class="bg-white p-8 rounded-xl shadow-lg border border-gray-200"></div>
+        </div>
+        <div id="alert-box" class="fixed top-5 right-5 z-50 no-print"></div>
+    </div>
+
+    <script>
+        let productionData = [];
+        let itemCosts = new Map();
+        let filiaisPorRota = {};
+        let assignedFiliais = {}; // Objeto para armazenar { filial: truckId }
+        let lastReportData = {}; // Armazena os dados do último relatório gerado
+
+        function showAlert(message, type = 'error', duration = 7000) {
+            const alertBox = document.getElementById('alert-box');
+            const alertEl = document.createElement('div');
+            const bgColor = type === 'error' ? 'bg-red-500' : (type === 'success' ? 'bg-green-500' : 'bg-yellow-500');
+            alertEl.className = `${bgColor} text-white font-bold rounded-lg px-4 py-3 shadow-lg mb-2`;
+            alertEl.textContent = message;
+            alertBox.appendChild(alertEl);
+            setTimeout(() => {
+                alertEl.style.transition = 'opacity 0.5s ease';
+                alertEl.style.opacity = '0';
+                setTimeout(() => alertEl.remove(), 500);
+            }, duration);
+        }
+        
+        function handleFile(event, dataStoreCallback, labelId, fileNameId) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+                    const jsonData = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { raw: false, defval: "" });
+                    dataStoreCallback(jsonData);
+                    document.getElementById(labelId).classList.add('loaded');
+                    document.getElementById(fileNameId).textContent = file.name;
+                    showAlert(`Arquivo "${file.name}" carregado!`, 'success');
+                } catch (error) {
+                    showAlert("Erro ao ler o arquivo.", 'error');
+                }
+            };
+            reader.onerror = () => showAlert("Não foi possível ler o arquivo.", 'error');
+            reader.readAsArrayBuffer(file);
+        }
+
+        function findKey(row, possibleKeys) {
+            const upperKeys = possibleKeys.map(k => k.toUpperCase());
+            return Object.keys(row).find(key => upperKeys.includes(key.trim().toUpperCase()));
+        }
+
+        function parseExcelDate(excelDate) {
+            if (!excelDate) return 'Não informada';
+            let date;
+
+            // Se for número (formato serial do Excel)
+            if (typeof excelDate === 'number') {
+                // O número 25569 é a diferença de dias entre o epoch do JS (1970) e o do Excel (1900)
+                date = new Date(Math.round((excelDate - 25569) * 86400 * 1000));
+            }
+            // Se for string (DD/MM/YY ou DD/MM/YYYY)
+            else if (typeof excelDate === 'string' && excelDate.includes('/')) {
+                const parts = excelDate.split(' ')[0].split('/');
+                if (parts.length === 3) {
+                    let day = parseInt(parts[0], 10);
+                    let month = parseInt(parts[1], 10) - 1; // Mês é 0-indexado
+                    let year = parseInt(parts[2], 10);
+                    
+                    if (year < 100) { // Converte ano de 2 dígitos para 4 dígitos
+                        year += 2000;
+                    }
+                    
+                    date = new Date(year, month, day);
+                }
+            } else {
+                // Tentativa padrão para outros formatos de data que o JS possa entender
+                date = new Date(excelDate);
+            }
+
+            // Valida e formata a data
+            if (date && !isNaN(date.getTime())) {
+                // Adiciona a correção de fuso horário para garantir que a data não mude
+                date.setMinutes(date.getMinutes() + date.getTimezoneOffset());
+                return date.toLocaleDateString('pt-BR');
+            }
+
+            return 'Data Inválida';
+        }
+
+        function processProductionData() {
+            filiaisPorRota = {};
+            const allowedRoutes = ['1', '2', '3', '4', '01', '02', '03', '04'];
+            const filteredData = productionData.filter(row => {
+                const routeKey = findKey(row, ['ROTA']);
+                return routeKey && allowedRoutes.includes(String(row[routeKey]).padStart(2, '0'));
+            });
+
+            filteredData.forEach(row => {
+                const routeKey = findKey(row, ['ROTA']);
+                const filialKey = findKey(row, ['CLIENTE']);
+                if (routeKey && filialKey) {
+                    const route = String(row[routeKey]).padStart(2, '0');
+                    const filial = row[filialKey];
+                    if (!filiaisPorRota[route]) filiaisPorRota[route] = new Set();
+                    filiaisPorRota[route].add(filial);
+                }
+            });
+        }
+
+        document.getElementById('production-file').addEventListener('change', (e) => handleFile(e, data => {
+            productionData = data;
+            processProductionData();
+        }, 'production-label', 'production-file-name'));
+
+        document.getElementById('costs-file').addEventListener('change', (e) => handleFile(e, data => {
+            itemCosts.clear();
+            data.forEach(row => {
+                const itemKey = findKey(row, ['ITEM', 'CODIGO_PRODUTO']);
+                const costKey = findKey(row, ['CUSTO_MEDIO', 'CUSTO UNIDADE']);
+                if (row[itemKey] && row[costKey] !== undefined) {
+                    const costValue = parseFloat(String(row[costKey]).replace(",", "."));
+                    if (!isNaN(costValue)) itemCosts.set(String(row[itemKey]), costValue);
+                }
+            });
+            if (itemCosts.size === 0) showAlert("Nenhum custo foi carregado.", 'error');
+        }, 'costs-label', 'costs-file-name'));
+
+        document.getElementById('truck-count').addEventListener('input', (e) => {
+            const count = parseInt(e.target.value, 10) || 0;
+            const container = document.getElementById('truck-details-container');
+            container.innerHTML = '';
+            assignedFiliais = {}; // Limpa as filiais ao recriar os cards
+            for (let i = 1; i <= count; i++) {
+                const card = document.createElement('div');
+                card.className = 'border rounded-lg p-4 bg-gray-50';
+                card.innerHTML = `
+                    <h4 class="font-bold text-lg mb-3 text-gray-700">Veículo ${i}</h4>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div><label for="truck-plate-${i}" class="block text-sm font-medium">Placa</label><input type="text" id="truck-plate-${i}" maxlength="7" class="mt-1 block w-full rounded-md border-gray-300 p-2 uppercase" placeholder="ABC1D23"></div>
+                        <div><label for="driver-name-${i}" class="block text-sm font-medium">Motorista</label><input type="text" id="driver-name-${i}" class="mt-1 block w-full rounded-md border-gray-300 p-2 uppercase" placeholder="NOME"></div>
+                        <div><label for="driver-phone-${i}" class="block text-sm font-medium">Telefone</label><input type="tel" id="driver-phone-${i}" class="mt-1 block w-full rounded-md border-gray-300 p-2 uppercase" placeholder="(11) 9..."></div>
+                    </div>
+                    <div class="mt-4"><label class="block text-sm font-medium">Rotas para este Veículo</label><div class="flex space-x-4 mt-2" id="routes-container-${i}">${[1, 2, 3, 4].map(r => `<label class="flex items-center"><input type="checkbox" value="${r}" class="h-4 w-4 rounded" data-truck-id="${i}"><span class="ml-2">Rota ${r}</span></label>`).join('')}</div></div>
+                    <div id="filiais-container-${i}" class="mt-4 space-y-2"></div>
+                `;
+                container.appendChild(card);
+                ['truck-plate', 'driver-name', 'driver-phone'].forEach(type => {
+                    document.getElementById(`${type}-${i}`).addEventListener('input', (event) => event.target.value = event.target.value.toUpperCase());
+                });
+                document.getElementById(`routes-container-${i}`).addEventListener('change', handleRouteChange);
+            }
+        });
+
+        function handleRouteChange(event) {
+            const checkbox = event.target;
+            const truckId = checkbox.dataset.truckId;
+            const route = checkbox.value.padStart(2, '0');
+            const isChecked = checkbox.checked;
+
+            if (filiaisPorRota[route]) {
+                const otherSelectedRoutes = Array.from(document.querySelectorAll(`#routes-container-${truckId} input:checked`)).map(cb => cb.value.padStart(2, '0'));
+                
+                filiaisPorRota[route].forEach(filial => {
+                    if (isChecked) {
+                        if (!assignedFiliais[filial]) {
+                            assignedFiliais[filial] = truckId;
+                        }
+                    } else {
+                        let partOfOtherRoute = false;
+                        otherSelectedRoutes.forEach(otherRoute => {
+                            if (filiaisPorRota[otherRoute] && filiaisPorRota[otherRoute].has(filial)) {
+                                partOfOtherRoute = true;
+                            }
+                        });
+                        if (assignedFiliais[filial] === truckId && !partOfOtherRoute) {
+                            delete assignedFiliais[filial];
+                        }
+                    }
+                });
+            }
+            
+            const truckCount = parseInt(document.getElementById('truck-count').value, 10) || 0;
+            for (let i = 1; i <= truckCount; i++) {
+                updateFilialCheckboxes(i);
+            }
+        }
+
+        function updateFilialCheckboxes(truckId) {
+            const filiaisContainer = document.getElementById(`filiais-container-${truckId}`);
+            filiaisContainer.innerHTML = '';
+            const selectedRoutes = Array.from(document.querySelectorAll(`#routes-container-${truckId} input:checked`)).map(cb => cb.value.padStart(2, '0'));
+            
+            selectedRoutes.forEach(route => {
+                if (filiaisPorRota[route]) {
+                    const routeDiv = document.createElement('div');
+                    routeDiv.innerHTML = `<h5 class="font-semibold text-sm mt-2">Filiais da Rota ${route}</h5>`;
+                    const filiaisGrid = document.createElement('div');
+                    filiaisGrid.className = 'grid grid-cols-2 md:grid-cols-4 gap-2 text-sm';
+                    
+                    Array.from(filiaisPorRota[route]).sort().forEach(filial => {
+                        const assignedTruckId = assignedFiliais[filial];
+                        const isAssignedToThisTruck = assignedTruckId === String(truckId);
+                        const isAssignedToAnotherTruck = assignedTruckId && assignedTruckId !== String(truckId);
+                        
+                        const checkboxId = `filial-${filial.replace(/\s+/g, '-')}-truck-${truckId}`;
+                        filiaisGrid.innerHTML += `
+                            <label for="${checkboxId}" class="flex items-center ${isAssignedToAnotherTruck ? 'text-gray-400 cursor-not-allowed' : ''}">
+                                <input type="checkbox" id="${checkboxId}" 
+                                       ${isAssignedToAnotherTruck ? 'disabled' : ''} 
+                                       ${isAssignedToThisTruck ? 'checked' : ''}
+                                       class="h-4 w-4 rounded" 
+                                       data-filial="${filial}" 
+                                       data-truck-id="${truckId}" 
+                                       onchange="handleFilialSelection(this)">
+                                <span class="ml-2">${filial}</span>
+                            </label>
+                        `;
+                    });
+                    routeDiv.appendChild(filiaisGrid);
+                    filiaisContainer.appendChild(routeDiv);
+                }
+            });
+        }
+
+        function handleFilialSelection(checkbox) {
+            const filial = checkbox.dataset.filial;
+            const truckId = checkbox.dataset.truckId;
+            
+            if (checkbox.checked) {
+                assignedFiliais[filial] = truckId;
+            } else {
+                delete assignedFiliais[filial];
+            }
+
+            const truckCount = parseInt(document.getElementById('truck-count').value, 10) || 0;
+            for (let i = 1; i <= truckCount; i++) {
+                updateFilialCheckboxes(i);
+            }
+        }
+
+        function saveAsPDF() {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4' });
+            const { grandTotalValue, grandTotalVolumes, transportInfo, waveDate } = lastReportData;
+
+            showAlert('Gerando PDF... Por favor, aguarde.', 'success');
+
+            let currentY = 20;
+            const pageHeight = doc.internal.pageSize.getHeight();
+            const margin = 15;
+            const lineHeight = 7;
+            const sectionSpacing = 10;
+            const boxPadding = 3;
+
+            function checkPageBreak(y) {
+                if (y > pageHeight - margin) {
+                    doc.addPage();
+                    return margin;
+                }
+                return y;
+            }
+
+            // Cabeçalho do PDF
+            doc.setFontSize(18);
+            doc.setFont('helvetica', 'bold');
+            doc.text('Resumo de Carga', doc.internal.pageSize.getWidth() / 2, currentY, { align: 'center' });
+            currentY += lineHeight;
+            doc.setFontSize(12);
+            doc.setFont('helvetica', 'normal');
+            doc.text(waveDate, doc.internal.pageSize.getWidth() / 2, currentY, { align: 'center' });
+            currentY += sectionSpacing;
+
+            // Caixas de Resumo
+            const boxWidth = (doc.internal.pageSize.getWidth() - margin * 2 - 10) / 2;
+            doc.setFillColor(229, 231, 235);
+            doc.roundedRect(margin, currentY, boxWidth, 20, 3, 3, 'F');
+            doc.roundedRect(margin + boxWidth + 10, currentY, boxWidth, 20, 3, 3, 'F');
+            doc.setFontSize(10);
+            doc.setFont('helvetica', 'bold');
+            doc.setTextColor(55, 65, 81);
+            doc.text('Valor Total da Carga', margin + boxWidth / 2, currentY + 7, { align: 'center' });
+            doc.text('Volumetria Total', margin + boxWidth + 10 + boxWidth / 2, currentY + 7, { align: 'center' });
+            doc.setFontSize(16);
+            doc.setFont('helvetica', 'bold');
+            doc.setTextColor(29, 78, 216);
+            doc.text(grandTotalValue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }), margin + boxWidth / 2, currentY + 15, { align: 'center' });
+            doc.setTextColor(21, 128, 61);
+            doc.text(`${grandTotalVolumes.size} volumes`, margin + boxWidth + 10 + boxWidth / 2, currentY + 15, { align: 'center' });
+            currentY += 20 + sectionSpacing;
+
+            // Detalhamento por Veículo
+            currentY = checkPageBreak(currentY);
+            doc.setFontSize(14);
+            doc.setFont('helvetica', 'bold');
+            doc.setTextColor(0, 0, 0);
+            doc.text('Detalhamento por Veículo', margin, currentY);
+            currentY += lineHeight;
+
+            transportInfo.forEach(truck => {
+                currentY = checkPageBreak(currentY + 5);
+                const startCardY = currentY;
+                
+                // Cabeçalho do Card do Veículo
+                doc.setFillColor(31, 41, 55);
+                doc.roundedRect(margin, currentY, doc.internal.pageSize.getWidth() - margin * 2, 10, 3, 3, 'F');
+                doc.setFontSize(12);
+                doc.setFont('helvetica', 'bold');
+                doc.setTextColor(255, 255, 255);
+                doc.text(`VEÍCULO ${truck.id} - ${truck.plate}`, margin + boxPadding, currentY + 7);
+                doc.text(truck.totalValue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }), doc.internal.pageSize.getWidth() - margin - boxPadding, currentY + 7, { align: 'right' });
+                currentY += 10;
+                
+                // Corpo do Card
+                currentY = checkPageBreak(currentY + 5);
+                doc.setFontSize(10);
+                doc.setFont('helvetica', 'normal');
+                doc.setTextColor(55, 65, 81);
+                doc.text(`Motorista: ${truck.driver} / Telefone: ${truck.phone}`, margin + boxPadding, currentY);
+                currentY += lineHeight;
+
+                Object.keys(truck.filiaisPorRota).sort().forEach(route => {
+                    currentY = checkPageBreak(currentY + 5);
+                    doc.setFont('helvetica', 'bold');
+                    doc.text(`Filiais da Rota ${route}:`, margin + boxPadding, currentY);
+                    currentY += 5;
+
+                    truck.filiaisPorRota[route].forEach(filial => {
+                        currentY = checkPageBreak(currentY);
+                        doc.setFont('helvetica', 'normal');
+                        doc.text(filial.name, margin + boxPadding + 5, currentY);
+                        doc.text(filial.value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }), doc.internal.pageSize.getWidth() - margin - boxPadding, currentY, { align: 'right' });
+                        currentY += 5;
+                    });
+                });
+                
+                doc.setDrawColor(209, 213, 219);
+                doc.roundedRect(margin, startCardY, doc.internal.pageSize.getWidth() - margin * 2, currentY - startCardY, 3, 3, 'S');
+            });
+
+            doc.save(`relatorio-carga-${new Date().toLocaleDateString('pt-BR').replace(/\//g, '-')}.pdf`);
+        }
+        
+        document.getElementById('generate-report').addEventListener('click', () => {
+             if (productionData.length === 0 || itemCosts.size === 0) {
+                showAlert("Carregue as planilhas de Produção e Custos.");
+                return;
+            }
+
+            const truckCount = parseInt(document.getElementById('truck-count').value, 10) || 0;
+            let transportInfo = [];
+            let allFieldsValid = true;
+
+            for (let i = 1; i <= truckCount; i++) {
+                const plate = document.getElementById(`truck-plate-${i}`).value.trim();
+                const driver = document.getElementById(`driver-name-${i}`).value.trim();
+                const phone = document.getElementById(`driver-phone-${i}`).value.trim();
+                const filiais = Object.keys(assignedFiliais).filter(f => assignedFiliais[f] === String(i));
+
+                if (!plate || plate.length < 7 || !driver || !phone || filiais.length === 0) {
+                    allFieldsValid = false;
+                    break;
+                }
+                transportInfo.push({ id: i, plate, driver, phone, filiais });
+            }
+
+            if (!allFieldsValid || truckCount === 0) {
+                showAlert("Preencha todos os campos para cada veículo e atribua pelo menos uma filial.");
+                return;
+            }
+
+            const reportData = {};
+            let grandTotalValue = 0;
+            const grandTotalVolumes = new Set();
+            
+            productionData.forEach(row => {
+                const filialKey = findKey(row, ['CLIENTE']);
+                const filial = filialKey ? row[filialKey] : null;
+
+                if (!Object.keys(assignedFiliais).includes(filial)) return;
+
+                const routeKey = findKey(row, ['ROTA']);
+                const itemKey = findKey(row, ['ITEM', 'CODIGO_PRODUTO']);
+                const qtyKey = findKey(row, ['QTD_ITEM', 'UNID', 'UNIDADES']);
+                const volKey = findKey(row, ['VOLUME']);
+                const pickingKey = findKey(row, ['CODIGO_PICKING']);
+
+                if (!routeKey || !itemKey || !qtyKey || !volKey || !pickingKey) return;
+                
+                const route = String(row[routeKey]).padStart(2, '0');
+                const item = String(row[itemKey]);
+                const quantity = parseInt(row[qtyKey], 10);
+                const cost = itemCosts.get(item) || 0;
+                const value = quantity * cost;
+                const uniqueId = `${row[pickingKey]}-${row[volKey]}`;
+
+                if (isNaN(quantity) || value === 0) return;
+
+                if (!reportData[route]) reportData[route] = { totalValue: 0, filiais: {} };
+                if (!reportData[route].filiais[filial]) reportData[route].filiais[filial] = { totalValue: 0 };
+
+                reportData[route].totalValue += value;
+                reportData[route].filiais[filial].totalValue += value;
+                grandTotalValue += value;
+                grandTotalVolumes.add(uniqueId);
+            });
+            
+            transportInfo.forEach(truck => {
+                truck.totalValue = 0;
+                truck.filiaisPorRota = {};
+                truck.filiais.forEach(filial => {
+                    let filialValue = 0;
+                    let filialRoute = '';
+                    Object.keys(reportData).forEach(route => {
+                        if (reportData[route].filiais[filial]) {
+                            filialValue = reportData[route].filiais[filial].totalValue;
+                            filialRoute = route;
+                        }
+                    });
+                    truck.totalValue += filialValue;
+                    if (!truck.filiaisPorRota[filialRoute]) truck.filiaisPorRota[filialRoute] = [];
+                    truck.filiaisPorRota[filialRoute].push({ name: filial, value: filialValue });
+                });
+            });
+
+            const waveDate = parseExcelDate(findKey(productionData[0], ['DATA_DA_ONDA']) ? productionData[0][findKey(productionData[0], ['DATA_DA_ONDA'])] : null);
+            
+            // Armazena os dados para o PDF
+            lastReportData = { grandTotalValue, grandTotalVolumes, transportInfo, waveDate };
+
+            let reportHTML = `
+                <div class="mb-6"><h2 class="text-2xl font-bold text-center">Resumo de Carga</h2><p class="text-center text-gray-500">${waveDate}</p></div>
+                <div class="grid grid-cols-2 gap-4 mb-8 text-center">
+                    <div class="bg-blue-100 p-4 rounded-lg"><p class="font-semibold text-blue-800">Valor Total da Carga</p><p class="text-3xl font-extrabold text-blue-900">${grandTotalValue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p></div>
+                    <div class="bg-green-100 p-4 rounded-lg"><p class="font-semibold text-green-800">Volumetria Total</p><p class="text-3xl font-extrabold text-green-900">${grandTotalVolumes.size} volumes</p></div>
+                </div>
+                
+                <div class="mb-6 border-t pt-4"><h3 class="text-xl font-semibold text-gray-800">Detalhamento por Veículo</h3></div>
+                <div class="space-y-6">
+                ${transportInfo.map(truck => `
+                    <div class="border rounded-lg overflow-hidden">
+                        <div class="bg-gray-800 text-white p-3 flex justify-between items-center">
+                            <div class="font-bold">VEÍCULO ${truck.id} - ${truck.plate}</div>
+                            <div class="font-bold text-lg">${truck.totalValue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</div>
+                        </div>
+                        <div class="p-4">
+                            <p class="text-sm mb-4"><strong>Motorista:</strong> ${truck.driver} / <strong>Telefone:</strong> ${truck.phone}</p>
+                            ${Object.keys(truck.filiaisPorRota).sort().map(route => `
+                                <div class="mb-3">
+                                    <p class="font-semibold text-sm text-gray-600 border-b pb-1 mb-1">Filiais da Rota ${route}:</p>
+                                    <ul class="text-sm text-gray-800 pl-2 space-y-1">
+                                    ${truck.filiaisPorRota[route].map(filial => `
+                                        <li class="flex justify-between">
+                                            <span>${filial.name}</span>
+                                            <span class="font-semibold">${filial.value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
+                                        </li>
+                                    `).join('')}
+                                    </ul>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `).join('')}
+                </div>
+                <div class="text-center mt-8 no-print space-x-4">
+                    <button onclick="window.print()" class="bg-gray-700 text-white font-bold py-2 px-6 rounded-lg hover:bg-gray-800">Imprimir</button>
+                    <button onclick="saveAsPDF()" class="bg-indigo-600 text-white font-bold py-2 px-6 rounded-lg hover:bg-indigo-700">Salvar como PDF</button>
+                </div>`;
+            
+            document.getElementById('report-output').innerHTML = reportHTML;
+            document.getElementById('report-output-container').classList.remove('hidden');
+            document.getElementById('report-output').scrollIntoView({ behavior: 'smooth' });
+        });
+    </script>
+</body>
+</html>
