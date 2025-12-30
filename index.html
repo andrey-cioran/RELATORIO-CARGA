@@ -77,10 +77,19 @@
             <!-- Seção de Inputs Manuais -->
             <div class="bg-white p-6 rounded-xl shadow-md">
                 <h2 class="text-xl font-semibold mb-4 border-b pb-2">Passo 3: Informações do Transporte</h2>
-                <div class="mb-4">
-                    <label for="truck-count" class="block text-sm font-medium text-gray-700">Qtd. Caminhões</label>
-                    <input type="number" id="truck-count" min="1" class="mt-1 block w-full max-w-xs rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2" placeholder="1">
+                
+                <!-- Novo Grid para Data e Qtd Caminhões -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-4">
+                    <div>
+                        <label for="report-date" class="block text-sm font-medium text-gray-700">Data do Relatório</label>
+                        <input type="date" id="report-date" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 bg-gray-50 border">
+                    </div>
+                    <div>
+                        <label for="truck-count" class="block text-sm font-medium text-gray-700">Qtd. Caminhões</label>
+                        <input type="number" id="truck-count" min="1" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2 border" placeholder="1">
+                    </div>
                 </div>
+
                 <div id="truck-details-container" class="space-y-6">
                     <!-- Cards de veículos serão gerados aqui -->
                 </div>
@@ -108,6 +117,15 @@
         let lastReportData = {}; 
         let availableRoutes = []; // Rotas encontradas no arquivo
         let activeRoutes = []; // Rotas selecionadas pelo usuário
+
+        // Inicializar a data com o dia atual ao carregar a página
+        document.addEventListener('DOMContentLoaded', () => {
+            const today = new Date();
+            const year = today.getFullYear();
+            const month = String(today.getMonth() + 1).padStart(2, '0');
+            const day = String(today.getDate()).padStart(2, '0');
+            document.getElementById('report-date').value = `${year}-${month}-${day}`;
+        });
 
         function showAlert(message, type = 'error', duration = 7000) {
             const alertBox = document.getElementById('alert-box');
@@ -437,7 +455,7 @@
         function saveAsPDF() {
             const { jsPDF } = window.jspdf;
             const doc = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4' });
-            const { grandTotalValue, grandTotalVolumes, transportInfo, waveDate } = lastReportData;
+            const { grandTotalValue, grandTotalVolumes, transportInfo, reportDateFormatted } = lastReportData;
 
             showAlert('Gerando PDF... Por favor, aguarde.', 'success');
 
@@ -462,7 +480,7 @@
             currentY += lineHeight;
             doc.setFontSize(12);
             doc.setFont('helvetica', 'normal');
-            doc.text(waveDate, doc.internal.pageSize.getWidth() / 2, currentY, { align: 'center' });
+            doc.text(reportDateFormatted, doc.internal.pageSize.getWidth() / 2, currentY, { align: 'center' });
             currentY += sectionSpacing;
 
             const boxWidth = (doc.internal.pageSize.getWidth() - margin * 2 - 10) / 2;
@@ -528,7 +546,7 @@
                 doc.roundedRect(margin, startCardY, doc.internal.pageSize.getWidth() - margin * 2, currentY - startCardY, 3, 3, 'S');
             });
 
-            doc.save(`relatorio-carga-${new Date().toLocaleDateString('pt-BR').replace(/\//g, '-')}.pdf`);
+            doc.save(`relatorio-carga-${reportDateFormatted.replace(/\//g, '-')}.pdf`);
         }
         
         document.getElementById('generate-report').addEventListener('click', () => {
@@ -615,12 +633,21 @@
                 });
             });
 
-            const waveDate = parseExcelDate(findKey(productionData[0], ['DATA_DA_ONDA']) ? productionData[0][findKey(productionData[0], ['DATA_DA_ONDA'])] : null);
+            // Capturar e formatar a data do input manual
+            const rawDate = document.getElementById('report-date').value;
+            let reportDateFormatted = 'Data não informada';
+            if(rawDate) {
+                const [year, month, day] = rawDate.split('-');
+                reportDateFormatted = `${day}/${month}/${year}`;
+            }
+
+            // const waveDate = parseExcelDate(findKey(productionData[0], ['DATA_DA_ONDA']) ? productionData[0][findKey(productionData[0], ['DATA_DA_ONDA'])] : null);
+            // Substituído pela data manual
             
-            lastReportData = { grandTotalValue, grandTotalVolumes, transportInfo, waveDate };
+            lastReportData = { grandTotalValue, grandTotalVolumes, transportInfo, reportDateFormatted };
 
             let reportHTML = `
-                <div class="mb-6"><h2 class="text-2xl font-bold text-center">Resumo de Carga</h2><p class="text-center text-gray-500">${waveDate}</p></div>
+                <div class="mb-6"><h2 class="text-2xl font-bold text-center">Resumo de Carga</h2><p class="text-center text-gray-500">${reportDateFormatted}</p></div>
                 <div class="grid grid-cols-2 gap-4 mb-8 text-center">
                     <div class="bg-blue-100 p-4 rounded-lg"><p class="font-semibold text-blue-800">Valor Total da Carga</p><p class="text-3xl font-extrabold text-blue-900">${grandTotalValue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p></div>
                     <div class="bg-green-100 p-4 rounded-lg"><p class="font-semibold text-green-800">Volumetria Total</p><p class="text-3xl font-extrabold text-green-900">${grandTotalVolumes.size} volumes</p></div>
